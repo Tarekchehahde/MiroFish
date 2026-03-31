@@ -19,6 +19,7 @@ from ..config import Config
 from ..utils.logger import get_logger
 from ..utils.llm_client import LLMClient
 from ..utils.zep_paging import fetch_all_nodes, fetch_all_edges
+from . import local_graph_store
 
 logger = get_logger('mirofish.zep_tools')
 
@@ -422,14 +423,18 @@ class ZepToolsService:
     RETRY_DELAY = 2.0
     
     def __init__(self, api_key: Optional[str] = None, llm_client: Optional[LLMClient] = None):
-        self.api_key = api_key or Config.ZEP_API_KEY
-        if not self.api_key:
-            raise ValueError("ZEP_API_KEY 未配置")
-        
-        self.client = Zep(api_key=self.api_key)
+        self._local = Config.is_local_graph()
+        if self._local:
+            self.api_key = None
+            self.client = None
+        else:
+            self.api_key = api_key or Config.ZEP_API_KEY
+            if not self.api_key:
+                raise ValueError("ZEP_API_KEY 未配置")
+            self.client = Zep(api_key=self.api_key)
         # LLM客户端用于InsightForge生成子问题
         self._llm_client = llm_client
-        logger.info("ZepToolsService 初始化完成")
+        logger.info("ZepToolsService 初始化完成 (local=%s)", self._local)
     
     @property
     def llm(self) -> LLMClient:
@@ -484,6 +489,9 @@ class ZepToolsService:
             SearchResult: 搜索结果
         """
         logger.info(f"图谱搜索: graph_id={graph_id}, query={query[:50]}...")
+        
+        if self._local:
+            return self._local_search(graph_id, query, limit, scope)
         
         # 尝试使用Zep Cloud Search API
         try:
@@ -590,6 +598,13 @@ class ZepToolsService:
             return score
         
         try:
+            memory_facts: List[str] = []
+            if self._local:
+                st = local_graph_store.load(graph_id)
+                if st:
+                    for line in st.get("simulation_memory") or []:
+                        if isinstance(line, str) and match_score(line) > 0:
+                            memory_facts.append(line)
             if scope in ["edges", "both"]:
                 # 获取所有边并匹配
                 all_edges = self.get_all_edges(graph_id)
@@ -634,6 +649,10 @@ class ZepToolsService:
                     if node.summary:
                         facts.append(f"[{node.name}]: {node.summary}")
             
+            for mf in memory_facts[:limit]:
+                if mf and mf not in facts:
+                    facts.append(mf)
+            
             logger.info(f"本地搜索完成: 找到 {len(facts)} 条相关事实")
             
         except Exception as e:
@@ -658,6 +677,22 @@ class ZepToolsService:
             节点列表
         """
         logger.info(f"获取图谱 {graph_id} 的所有节点...")
+
+        if self._local:
+            state = local_graph_store.load(graph_id)
+            if not state:
+                return []
+            result = []
+            for node in local_graph_store.nodes_as_dicts(state):
+                result.append(NodeInfo(
+                    uuid=str(node.get("uuid") or ""),
+                    name=node.get("name") or "",
+                    labels=node.get("labels") or [],
+                    summary=node.get("summary") or "",
+                    attributes=node.get("attributes") or {},
+                ))
+            logger.info(f"获取到 {len(result)} 个节点")
+            return result
 
         nodes = fetch_all_nodes(self.client, graph_id)
 
@@ -687,6 +722,23 @@ class ZepToolsService:
             边列表（包含created_at, valid_at, invalid_at, expired_at）
         """
         logger.info(f"获取图谱 {graph_id} 的所有边...")
+
+        if self._local:
+            state = local_graph_store.load(graph_id)
+            if not state:
+                return []
+            result = []
+            for edge in local_graph_store.edges_as_dicts(state):
+                edge_info = EdgeInfo(
+                    uuid=str(edge.get("uuid") or ""),
+                    name=edge.get("name") or "",
+                    fact=edge.get("fact") or "",
+                    source_node_uuid=edge.get("source_node_uuid") or "",
+                    target_node_uuid=edge.get("target_node_uuid") or "",
+                )
+                result.append(edge_info)
+            logger.info(f"获取到 {len(result)} 条边")
+            return result
 
         edges = fetch_all_edges(self.client, graph_id)
 
@@ -726,6 +778,28 @@ class ZepToolsService:
         logger.info(f"获取节点详情: {node_uuid[:8]}...")
         
         try:
+            if self._local:
+                # graph_id 未知时按 uuid 扫描本地图谱
+                import os
+                base = os.path.join(Config.UPLOAD_FOLDER, "local_graphs")
+                if os.path.isdir(base):
+                    for fn in os.listdir(base):
+                        if not fn.endswith(".json"):
+                            continue
+                        st = local_graph_store.load(fn[:-5])
+                        if not st:
+                            continue
+                        for node in local_graph_store.nodes_as_dicts(st):
+                            if node.get("uuid") == node_uuid:
+                                return NodeInfo(
+                                    uuid=node_uuid,
+                                    name=node.get("name") or "",
+                                    labels=node.get("labels") or [],
+                                    summary=node.get("summary") or "",
+                                    attributes=node.get("attributes") or {},
+                                )
+                return None
+
             node = self._call_with_retry(
                 func=lambda: self.client.graph.node.get(uuid_=node_uuid),
                 operation_name=f"获取节点详情(uuid={node_uuid[:8]}...)"

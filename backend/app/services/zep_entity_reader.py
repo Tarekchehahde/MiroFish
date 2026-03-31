@@ -12,6 +12,7 @@ from zep_cloud.client import Zep
 from ..config import Config
 from ..utils.logger import get_logger
 from ..utils.zep_paging import fetch_all_nodes, fetch_all_edges
+from . import local_graph_store
 
 logger = get_logger('mirofish.zep_entity_reader')
 
@@ -79,10 +80,14 @@ class ZepEntityReader:
     """
     
     def __init__(self, api_key: Optional[str] = None):
+        self._local = Config.is_local_graph()
+        if self._local:
+            self.api_key = None
+            self.client = None
+            return
         self.api_key = api_key or Config.ZEP_API_KEY
         if not self.api_key:
             raise ValueError("ZEP_API_KEY 未配置")
-        
         self.client = Zep(api_key=self.api_key)
     
     def _call_with_retry(
@@ -136,6 +141,22 @@ class ZepEntityReader:
         """
         logger.info(f"获取图谱 {graph_id} 的所有节点...")
 
+        if self._local:
+            state = local_graph_store.load(graph_id)
+            if not state:
+                return []
+            nodes_data = []
+            for row in local_graph_store.nodes_as_dicts(state):
+                nodes_data.append({
+                    "uuid": row.get("uuid", ""),
+                    "name": row.get("name", ""),
+                    "labels": row.get("labels") or [],
+                    "summary": row.get("summary", ""),
+                    "attributes": row.get("attributes") or {},
+                })
+            logger.info(f"共获取 {len(nodes_data)} 个节点")
+            return nodes_data
+
         nodes = fetch_all_nodes(self.client, graph_id)
 
         nodes_data = []
@@ -163,6 +184,23 @@ class ZepEntityReader:
         """
         logger.info(f"获取图谱 {graph_id} 的所有边...")
 
+        if self._local:
+            state = local_graph_store.load(graph_id)
+            if not state:
+                return []
+            edges_data = []
+            for row in local_graph_store.edges_as_dicts(state):
+                edges_data.append({
+                    "uuid": row.get("uuid", ""),
+                    "name": row.get("name", ""),
+                    "fact": row.get("fact", ""),
+                    "source_node_uuid": row.get("source_node_uuid"),
+                    "target_node_uuid": row.get("target_node_uuid"),
+                    "attributes": row.get("attributes") or {},
+                })
+            logger.info(f"共获取 {len(edges_data)} 条边")
+            return edges_data
+
         edges = fetch_all_edges(self.client, graph_id)
 
         edges_data = []
@@ -179,18 +217,50 @@ class ZepEntityReader:
         logger.info(f"共获取 {len(edges_data)} 条边")
         return edges_data
     
-    def get_node_edges(self, node_uuid: str) -> List[Dict[str, Any]]:
+    def get_node_edges(self, node_uuid: str, graph_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """
         获取指定节点的所有相关边（带重试机制）
         
         Args:
             node_uuid: 节点UUID
+            graph_id: 本地图谱 ID（GRAPH_BACKEND=local 时建议传入）
             
         Returns:
             边列表
         """
         try:
-            # 使用重试机制调用Zep API
+            if self._local:
+                def edges_for_state(st: Dict) -> List[Dict[str, Any]]:
+                    out = []
+                    for edge in st.get("edges") or []:
+                        if edge.get("source_node_uuid") == node_uuid or edge.get("target_node_uuid") == node_uuid:
+                            out.append({
+                                "uuid": edge.get("uuid", ""),
+                                "name": edge.get("name", ""),
+                                "fact": edge.get("fact", ""),
+                                "source_node_uuid": edge.get("source_node_uuid"),
+                                "target_node_uuid": edge.get("target_node_uuid"),
+                                "attributes": edge.get("attributes") or {},
+                            })
+                    return out
+
+                if graph_id:
+                    st = local_graph_store.load(graph_id)
+                    return edges_for_state(st) if st else []
+                # 未传 graph_id 时扫描本地目录（仅用于兼容旧调用）
+                import os
+                base = os.path.join(Config.UPLOAD_FOLDER, "local_graphs")
+                if not os.path.isdir(base):
+                    return []
+                merged = []
+                for fn in os.listdir(base):
+                    if not fn.endswith(".json"):
+                        continue
+                    st = local_graph_store.load(fn[:-5])
+                    if st:
+                        merged.extend(edges_for_state(st))
+                return merged
+
             edges = self._call_with_retry(
                 func=lambda: self.client.graph.node.get_entity_edges(node_uuid=node_uuid),
                 operation_name=f"获取节点边(node={node_uuid[:8]}...)"
@@ -346,23 +416,30 @@ class ZepEntityReader:
             EntityNode或None
         """
         try:
-            # 使用重试机制获取节点
-            node = self._call_with_retry(
-                func=lambda: self.client.graph.node.get(uuid_=entity_uuid),
-                operation_name=f"获取节点详情(uuid={entity_uuid[:8]}...)"
-            )
-            
-            if not node:
-                return None
-            
-            # 获取节点的边
-            edges = self.get_node_edges(entity_uuid)
-            
-            # 获取所有节点用于关联查找
             all_nodes = self.get_all_nodes(graph_id)
             node_map = {n["uuid"]: n for n in all_nodes}
+
+            if self._local:
+                node_row = next((n for n in all_nodes if n.get("uuid") == entity_uuid), None)
+                if not node_row:
+                    return None
+                edges = self.get_node_edges(entity_uuid, graph_id=graph_id)
+            else:
+                node = self._call_with_retry(
+                    func=lambda: self.client.graph.node.get(uuid_=entity_uuid),
+                    operation_name=f"获取节点详情(uuid={entity_uuid[:8]}...)"
+                )
+                if not node:
+                    return None
+                edges = self.get_node_edges(entity_uuid)
+                node_row = {
+                    "uuid": getattr(node, "uuid_", None) or getattr(node, "uuid", "") or entity_uuid,
+                    "name": node.name or "",
+                    "labels": node.labels or [],
+                    "summary": node.summary or "",
+                    "attributes": node.attributes or {},
+                }
             
-            # 处理相关边和节点
             related_edges = []
             related_node_uuids = set()
             
@@ -384,7 +461,6 @@ class ZepEntityReader:
                     })
                     related_node_uuids.add(edge["source_node_uuid"])
             
-            # 获取关联节点信息
             related_nodes = []
             for related_uuid in related_node_uuids:
                 if related_uuid in node_map:
@@ -397,11 +473,11 @@ class ZepEntityReader:
                     })
             
             return EntityNode(
-                uuid=getattr(node, 'uuid_', None) or getattr(node, 'uuid', ''),
-                name=node.name or "",
-                labels=node.labels or [],
-                summary=node.summary or "",
-                attributes=node.attributes or {},
+                uuid=node_row["uuid"],
+                name=node_row["name"],
+                labels=node_row["labels"],
+                summary=node_row.get("summary", ""),
+                attributes=node_row.get("attributes") or {},
                 related_edges=related_edges,
                 related_nodes=related_nodes,
             )

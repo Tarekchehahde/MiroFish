@@ -16,6 +16,7 @@ from zep_cloud.client import Zep
 
 from ..config import Config
 from ..utils.logger import get_logger
+from . import local_graph_store
 
 logger = get_logger('mirofish.zep_graph_memory_updater')
 
@@ -237,12 +238,15 @@ class ZepGraphMemoryUpdater:
             api_key: Zep API Key（可选，默认从配置读取）
         """
         self.graph_id = graph_id
-        self.api_key = api_key or Config.ZEP_API_KEY
-        
-        if not self.api_key:
-            raise ValueError("ZEP_API_KEY未配置")
-        
-        self.client = Zep(api_key=self.api_key)
+        self._local = Config.is_local_graph()
+        if self._local:
+            self.api_key = None
+            self.client = None
+        else:
+            self.api_key = api_key or Config.ZEP_API_KEY
+            if not self.api_key:
+                raise ValueError("ZEP_API_KEY未配置")
+            self.client = Zep(api_key=self.api_key)
         
         # 活动队列
         self._activity_queue: Queue = Queue()
@@ -405,6 +409,15 @@ class ZepGraphMemoryUpdater:
         # 带重试的发送
         for attempt in range(self.MAX_RETRIES):
             try:
+                if self._local:
+                    local_graph_store.append_simulation_memory(self.graph_id, combined_text)
+                    self._total_sent += 1
+                    self._total_items_sent += len(activities)
+                    display_name = self._get_platform_display_name(platform)
+                    logger.info(f"成功写入本地图谱记忆 {len(activities)} 条{display_name}活动 graph={self.graph_id}")
+                    logger.debug(f"批量内容预览: {combined_text[:200]}...")
+                    return
+
                 self.client.graph.add(
                     graph_id=self.graph_id,
                     type="text",

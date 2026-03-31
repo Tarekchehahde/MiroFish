@@ -21,6 +21,7 @@ from zep_cloud.client import Zep
 from ..config import Config
 from ..utils.logger import get_logger
 from .zep_entity_reader import EntityNode, ZepEntityReader
+from . import local_graph_store
 
 logger = get_logger('mirofish.oasis_profile')
 
@@ -197,12 +198,12 @@ class OasisProfileGenerator:
             base_url=self.base_url
         )
         
-        # Zep客户端用于检索丰富上下文
+        # Zep客户端用于检索丰富上下文（本地图谱模式下不使用）
         self.zep_api_key = zep_api_key or Config.ZEP_API_KEY
         self.zep_client = None
         self.graph_id = graph_id
         
-        if self.zep_api_key:
+        if not Config.is_local_graph() and self.zep_api_key:
             try:
                 self.zep_client = Zep(api_key=self.zep_api_key)
             except Exception as e:
@@ -298,6 +299,8 @@ class OasisProfileGenerator:
         import concurrent.futures
         
         if not self.zep_client:
+            if Config.is_local_graph() and self.graph_id:
+                return self._search_local_graph_for_entity(entity)
             return {"facts": [], "node_summaries": [], "context": ""}
         
         entity_name = entity.name
@@ -408,6 +411,39 @@ class OasisProfileGenerator:
         except Exception as e:
             logger.warning(f"Zep检索失败 ({entity_name}): {e}")
         
+        return results
+    
+    def _search_local_graph_for_entity(self, entity: EntityNode) -> Dict[str, Any]:
+        """本地图谱：按实体名在节点/边/模拟记忆中关键词检索。"""
+        st = local_graph_store.load(self.graph_id)
+        results: Dict[str, Any] = {"facts": [], "node_summaries": [], "context": ""}
+        if not st:
+            return results
+        name_lower = (entity.name or "").lower()
+        if not name_lower:
+            return results
+        facts: set = set()
+        summaries: set = set()
+        for edge in st.get("edges") or []:
+            fact = edge.get("fact") or ""
+            if name_lower in fact.lower():
+                facts.add(fact)
+        for node in st.get("nodes") or []:
+            nm = (node.get("name") or "").lower()
+            if name_lower in nm or nm in name_lower:
+                if node.get("summary"):
+                    summaries.add(node["summary"])
+        for line in st.get("simulation_memory") or []:
+            if isinstance(line, str) and name_lower in line.lower():
+                facts.add(line.strip()[:800])
+        results["facts"] = list(facts)[:30]
+        results["node_summaries"] = list(summaries)[:20]
+        parts = []
+        if results["facts"]:
+            parts.append("事实信息:\n" + "\n".join(f"- {f}" for f in results["facts"][:20]))
+        if results["node_summaries"]:
+            parts.append("相关实体:\n" + "\n".join(f"- {s}" for s in results["node_summaries"][:10]))
+        results["context"] = "\n\n".join(parts)
         return results
     
     def _build_entity_context(self, entity: EntityNode) -> str:

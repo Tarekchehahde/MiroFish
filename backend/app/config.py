@@ -32,7 +32,10 @@ class Config:
     LLM_BASE_URL = os.environ.get('LLM_BASE_URL', 'https://api.openai.com/v1')
     LLM_MODEL_NAME = os.environ.get('LLM_MODEL_NAME', 'gpt-4o-mini')
     
-    # Zep配置
+    # 图谱后端: zep | local（local = 仅 LLM + 本地 JSON，无需 Zep）
+    GRAPH_BACKEND = os.environ.get('GRAPH_BACKEND', 'local').lower().strip()
+    
+    # Zep配置（GRAPH_BACKEND=zep 时必需）
     ZEP_API_KEY = os.environ.get('ZEP_API_KEY')
     
     # 文件上传配置
@@ -64,12 +67,16 @@ class Config:
     REPORT_AGENT_TEMPERATURE = float(os.environ.get('REPORT_AGENT_TEMPERATURE', '0.5'))
     
     @classmethod
+    def is_local_graph(cls) -> bool:
+        return cls.GRAPH_BACKEND in ('local', 'file', 'offline')
+    
+    @classmethod
     def validate(cls):
         """验证必要配置"""
         errors = []
         if not cls.LLM_API_KEY:
             errors.append("LLM_API_KEY 未配置")
-        if not cls.ZEP_API_KEY:
-            errors.append("ZEP_API_KEY 未配置")
+        if not cls.is_local_graph() and not cls.ZEP_API_KEY:
+            errors.append("ZEP_API_KEY 未配置（或将 GRAPH_BACKEND=local 使用本地图谱）")
         return errors
 

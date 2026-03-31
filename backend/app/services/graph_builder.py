@@ -498,3 +498,12 @@ class GraphBuilderService:
         """删除图谱"""
         self.client.graph.delete(graph_id=graph_id)
 
+
+def get_graph_builder():
+    """根据 GRAPH_BACKEND 返回 Zep 或本地图谱构建器。"""
+    from ..config import Config
+    if Config.is_local_graph():
+        from .local_graph_builder import LocalGraphBuilderService
+        return LocalGraphBuilderService()
+    return GraphBuilderService(api_key=Config.ZEP_API_KEY)
+
