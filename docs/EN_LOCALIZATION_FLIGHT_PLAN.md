@@ -17,11 +17,21 @@
 
 | Field | Value |
 |--------|--------|
-| Date / session | |
-| **Current phase** | (e.g. Phase 4) |
-| **Last completed** | (exact checkbox id, e.g. `P4-T03`) |
-| **Blockers** | (network, build failure, ambiguous copy) |
-| **Branch / commit** | |
+| Date / session | 2026-03-31 — EN localization pass (complete) |
+| **Current phase** | Phase 9 done |
+| **Last completed** | `P9-V1`, `P9-V2` |
+| **Blockers** | Remote push: use account with write access to `666ghj/MiroFish` (403 if denied). |
+| **Branch / commit** | `main` — see latest commit on this branch |
+
+### Session log (what was finished)
+
+- **P3** `Home.vue` — hero, workflow, upload console, script/style comments → English.
+- **P4** `Process.vue` (standalone view) — graph panel, pipeline, D3 fallbacks, `toLocaleString('en-US')`, CSS comments → English.
+- **P5** `Step1GraphBuild.vue`, `GraphPanel.vue`, `Step2EnvSetup.vue`.
+- **P6** `Step3Simulation.vue`, `Step5Interaction.vue`; **Step4Report.vue** verified CJK-clean.
+- **P7** `SimulationView.vue`, `SimulationRunView.vue`, `ReportView.vue`, `InteractionView.vue`.
+- **P8** `HistoryDatabase.vue`, `graph.js`, `simulation.js`, `report.js`; shell files (`App.vue`, `MainView.vue`, `pendingUpload.js`, `api/index.js`).
+- **P9** Full `frontend/` CJK scan (incl. `index.html`) clean; `npm run build` OK (Vite).
 
 ---
 
@@ -196,16 +206,16 @@
 
 | Phase | Description | Est. (h) | Status |
 |-------|-------------|----------|--------|
-| 1 | Baseline inventory | 0.25 | ☐ |
-| 2 | App, MainView, store, api index | 0.75 | ☐ |
-| 3 | Home | 1.0 | ☐ |
-| 4 | Process | 2.0 | ☐ |
-| 5 | Step1, GraphPanel, Step2 | 2.0 | ☐ |
-| 6 | Step3, Step4 verify, Step5 | 1.5 | ☐ |
-| 7 | Four route views | 1.25 | ☐ |
-| 8 | History + API JS | 1.0 | ☐ |
-| 9 | Final sweep + build | 0.75 | ☐ |
-| **Total (frontend)** | | **~7–10 h** | |
+| 1 | Baseline inventory | 0.25 | Done (implicit with P9 sweep) |
+| 2 | App, MainView, store, api index | 0.75 | Done |
+| 3 | Home | 1.0 | Done |
+| 4 | Process | 2.0 | Done |
+| 5 | Step1, GraphPanel, Step2 | 2.0 | Done |
+| 6 | Step3, Step4 verify, Step5 | 1.5 | Done |
+| 7 | Four route views | 1.25 | Done |
+| 8 | History + API JS | 1.0 | Done |
+| 9 | Final sweep + build | 0.75 | Done |
+| **Total (frontend)** | | **~7–10 h** | Complete |
 
 *Estimates overlap slightly with conservative padding; parallel agents can split phases **2–8** by file, but reconcile Phase 9 once.*
 
@@ -213,6 +223,6 @@
 
 ## Definition of done
 
-- [ ] All Phase 9 tasks complete.
-- [ ] Another developer can continue from **Handoff header** without guessing scope.
-- [ ] No CJK in `frontend/src` except **explicitly documented** exceptions (ideally none).
+- [x] All Phase 9 tasks complete.
+- [x] Another developer can continue from **Handoff header** without guessing scope.
+- [x] No CJK under `frontend/` (including `index.html`) except **explicitly documented** exceptions (none as of 2026-03-31).

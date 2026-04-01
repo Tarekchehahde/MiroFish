@@ -30,9 +30,8 @@ export function generateOntology(formData) {
 }
 
 /**
- * 构建图谱
- * @param {Object} data - 包含project_id, graph_name等
- * @returns {Promise}
+ * Build graph from project.
+ * @param {Object} data - e.g. { project_id, graph_name, ... }
  */
 export function buildGraph(data) {
   return requestWithRetry(() =>
@@ -45,9 +44,8 @@ export function buildGraph(data) {
 }
 
 /**
- * 查询任务状态
- * @param {String} taskId - 任务ID
- * @returns {Promise}
+ * Poll async task status.
+ * @param {string} taskId
  */
 export function getTaskStatus(taskId) {
   return service({
@@ -57,9 +55,8 @@ export function getTaskStatus(taskId) {
 }
 
 /**
- * 获取图谱数据
- * @param {String} graphId - 图谱ID
- * @returns {Promise}
+ * Fetch graph payload for visualization.
+ * @param {string} graphId
  */
 export function getGraphData(graphId) {
   return service({
@@ -69,9 +66,8 @@ export function getGraphData(graphId) {
 }
 
 /**
- * 获取项目信息
- * @param {String} projectId - 项目ID
- * @returns {Promise}
+ * Fetch project metadata.
+ * @param {string} projectId
  */
 export function getProject(projectId) {
   return service({
