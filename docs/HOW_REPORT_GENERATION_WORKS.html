@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>How MiroFish Builds Your Prediction Report</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --blue: #2563eb;
+      --blue-soft: #eff6ff;
+      --green: #059669;
+      --green-soft: #ecfdf5;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --red: #dc2626;
+      --red-soft: #fef2f2;
+      --violet: #7c3aed;
+      --radius: 12px;
+      --shadow: 0 8px 30px rgba(15, 23, 42, 0.06);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 17px;
+    }
+
+    .wrap {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 2.5rem 1.25rem 4rem;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 2.5rem;
+    }
+    header h1 {
+      font-size: clamp(1.65rem, 4vw, 2.15rem);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin: 0 0 0.5rem;
+      line-height: 1.2;
+    }
+    header p.lead {
+      color: var(--muted);
+      max-width: 34rem;
+      margin: 0 auto;
+      font-size: 1.05rem;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--blue);
+      background: var(--blue-soft);
+      padding: 0.35rem 0.65rem;
+      border-radius: 999px;
+      margin-bottom: 0.75rem;
+    }
+
+    section {
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 1.75rem 1.5rem;
+      margin-bottom: 1.5rem;
+      box-shadow: var(--shadow);
+      border: 1px solid var(--line);
+    }
+    section h2 {
+      font-size: 1.25rem;
+      margin: 0 0 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    section h2 .num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.75rem;
+      height: 1.75rem;
+      border-radius: 8px;
+      background: var(--blue);
+      color: #fff;
+      font-size: 0.9rem;
+      font-weight: 800;
+    }
+    section h3 {
+      font-size: 1.02rem;
+      margin: 1.35rem 0 0.65rem;
+      color: var(--text);
+    }
+    p { margin: 0 0 0.85rem; }
+    p:last-child { margin-bottom: 0; }
+    .note {
+      font-size: 0.92rem;
+      color: var(--muted);
+      border-left: 3px solid var(--blue);
+      padding-left: 0.85rem;
+      margin-top: 1rem;
+    }
+
+    /* Journey strip */
+    .journey {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: stretch;
+      justify-content: center;
+      gap: 0;
+      margin: 1.25rem 0;
+    }
+    .j-step {
+      flex: 1 1 120px;
+      min-width: 100px;
+      max-width: 140px;
+      text-align: center;
+      position: relative;
+      padding: 0.5rem;
+    }
+    .j-step .bubble {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      margin: 0 auto 0.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 1.1rem;
+      color: #fff;
+      background: linear-gradient(145deg, #64748b, #475569);
+    }
+    .j-step.highlight .bubble {
+      background: linear-gradient(145deg, var(--blue), #1d4ed8);
+      box-shadow: 0 6px 20px rgba(37, 99, 235, 0.35);
+    }
+    .j-step .label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--muted);
+      line-height: 1.25;
+    }
+    .j-step.highlight .label { color: var(--blue); }
+    .j-arrow {
+      flex: 0 0 auto;
+      align-self: center;
+      color: #cbd5e1;
+      font-size: 1.4rem;
+      padding: 0 0.15rem;
+      margin-top: -1.5rem;
+    }
+    @media (max-width: 640px) {
+      .j-arrow { display: none; }
+      .journey { gap: 0.75rem; }
+    }
+
+    /* Flow diagram */
+    .flow {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      margin: 1.25rem 0;
+    }
+    .flow-row {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    @media (max-width: 560px) {
+      .flow-row { grid-template-columns: 1fr; text-align: center; }
+      .flow-row .arrow-h { transform: rotate(90deg); margin: 0.25rem 0; }
+    }
+    .box {
+      border-radius: 10px;
+      padding: 1rem 1.1rem;
+      border: 1px solid var(--line);
+      background: #fafafa;
+    }
+    .box strong { display: block; margin-bottom: 0.25rem; font-size: 0.95rem; }
+    .box span.desc { font-size: 0.88rem; color: var(--muted); }
+    .box.you { background: var(--blue-soft); border-color: #bfdbfe; }
+    .box.ai { background: var(--green-soft); border-color: #a7f3d0; }
+    .box.cloud { background: #f5f3ff; border-color: #ddd6fe; }
+    .arrow-h {
+      font-size: 1.5rem;
+      color: var(--muted);
+      line-height: 1;
+    }
+
+    /* Cycle diagram */
+    .cycle {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.75rem;
+      margin: 1.25rem 0;
+      position: relative;
+    }
+    @media (max-width: 600px) {
+      .cycle { grid-template-columns: 1fr; }
+    }
+    .cycle-card {
+      border-radius: 10px;
+      padding: 1rem;
+      text-align: center;
+      border: 2px solid var(--line);
+      background: var(--card);
+    }
+    .cycle-card .icon {
+      font-size: 1.75rem;
+      margin-bottom: 0.35rem;
+      line-height: 1;
+    }
+    .cycle-card h4 {
+      margin: 0 0 0.35rem;
+      font-size: 0.95rem;
+    }
+    .cycle-card p {
+      margin: 0;
+      font-size: 0.82rem;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .cycle-ribbon {
+      grid-column: 1 / -1;
+      text-align: center;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--violet);
+      padding: 0.35rem;
+    }
+
+    /* Tool strip */
+    .tools {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin: 1rem 0;
+    }
+    .pill {
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 0.45rem 0.7rem;
+      border-radius: 999px;
+      background: #f3f4f6;
+      border: 1px solid var(--line);
+    }
+
+    /* Meter */
+    .meter-wrap {
+      margin: 1.25rem 0;
+    }
+    .meter-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      margin-bottom: 0.35rem;
+      color: var(--muted);
+    }
+    .meter {
+      height: 12px;
+      border-radius: 999px;
+      background: var(--line);
+      overflow: hidden;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 92%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--amber), var(--red));
+      animation: pulse-w 2.5s ease-in-out infinite;
+    }
+    @keyframes pulse-w {
+      0%, 100% { opacity: 0.85; }
+      50% { opacity: 1; }
+    }
+    .meter-caption {
+      font-size: 0.88rem;
+      color: var(--muted);
+      margin-top: 0.5rem;
+    }
+
+    /* Retry block */
+    .retry-flow {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin: 1rem 0;
+      padding: 1rem;
+      background: var(--red-soft);
+      border-radius: 10px;
+      border: 1px solid #fecaca;
+    }
+    .retry-flow .step-chip {
+      background: #fff;
+      border: 1px solid #fecaca;
+      padding: 0.5rem 0.75rem;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    .retry-flow .arrow { color: var(--red); font-weight: 800; }
+
+    footer {
+      text-align: center;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-top: 2rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <span class="badge">Non-technical overview</span>
+      <h1>How MiroFish builds your prediction report</h1>
+      <p class="lead">
+        This page explains—in pictures—what happens after your simulation finishes,
+        how the “report agent” works, why slowdowns sometimes happen, and what
+        <strong>Retry report</strong> does. No code required.
+      </p>
+    </header>
+
+    <section aria-labelledby="s1">
+      <h2 id="s1"><span class="num">1</span> Where this fits in your project</h2>
+      <p>
+        Think of MiroFish as a pipeline: you prepare a scenario, run a simulation,
+        then turn the results into a written report you can read and discuss.
+      </p>
+      <div class="journey" role="img" aria-label="Five steps from setup to interaction">
+        <div class="j-step"><div class="bubble">1</div><div class="label">Setup &amp; graph</div></div>
+        <span class="j-arrow" aria-hidden="true">→</span>
+        <div class="j-step"><div class="bubble">2</div><div class="label">Requirements</div></div>
+        <span class="j-arrow" aria-hidden="true">→</span>
+        <div class="j-step"><div class="bubble">3</div><div class="label">Simulation</div></div>
+        <span class="j-arrow" aria-hidden="true">→</span>
+        <div class="j-step highlight"><div class="bubble">4</div><div class="label"><strong>Report</strong><br />(this page)</div></div>
+        <span class="j-arrow" aria-hidden="true">→</span>
+        <div class="j-step"><div class="bubble">5</div><div class="label">Interaction</div></div>
+      </div>
+      <p class="note">
+        Step 4 is the “writer’s room”: the system drafts a structured report while
+        you watch progress on screen.
+      </p>
+    </section>
+
+    <section aria-labelledby="s2">
+      <h2 id="s2"><span class="num">2</span> The big picture: three players</h2>
+      <p>
+        When your report is generating, three pieces work together. You only click
+        around in the browser; the rest happens automatically in the background.
+      </p>
+      <div class="flow">
+        <div class="flow-row">
+          <div class="box you">
+            <strong>Your browser</strong>
+            <span class="desc">Shows sections, timeline, and status. Asks the server for updates every few seconds.</span>
+          </div>
+          <span class="arrow-h" aria-hidden="true">⇄</span>
+          <div class="box cloud">
+            <strong>MiroFish server</strong>
+            <span class="desc">Runs the report job: plans chapters, calls tools, talks to the AI, saves logs.</span>
+          </div>
+        </div>
+        <div style="text-align:center;padding:0.35rem 0;color:var(--muted);font-size:1.1rem;">↓</div>
+        <div class="flow-row">
+          <div class="box ai" style="grid-column:1/-1; max-width:520px; margin:0 auto;">
+            <strong>AI service (e.g. OpenAI)</strong>
+            <span class="desc">The “language brain” that turns your simulation context into text. It is shared and has usage limits—like a busy motorway.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="s3">
+      <h2 id="s3"><span class="num">3</span> Inside the report agent: a repeating loop</h2>
+      <p>
+        The report is not written in one shot. A dedicated <strong>report agent</strong>
+        works chapter by chapter, similar to a researcher: think, look things up, draft, repeat.
+      </p>
+      <div class="cycle">
+        <div class="cycle-card">
+          <div class="icon" aria-hidden="true">🧭</div>
+          <h4>Plan &amp; focus</h4>
+          <p>Decides what this chapter needs and what question to answer next.</p>
+        </div>
+        <div class="cycle-card">
+          <div class="icon" aria-hidden="true">🔍</div>
+          <h4>Look up facts</h4>
+          <p>Calls tools to pull data from your graph or run searches—not unlike opening reference books.</p>
+        </div>
+        <div class="cycle-card">
+          <div class="icon" aria-hidden="true">✍️</div>
+          <h4>Draft in prose</h4>
+          <p>Uses the AI to turn findings into readable text for that section.</p>
+        </div>
+        <div class="cycle-ribbon" aria-hidden="true">
+          ↺ This loop runs for each section until the full outline is covered
+        </div>
+      </div>
+      <h3>What “tools” means here</h3>
+      <p>They are built-in helpers the agent can invoke—not buttons you press. For example:</p>
+      <div class="tools">
+        <span class="pill">Search the knowledge graph</span>
+        <span class="pill">Summarise or deepen an insight</span>
+        <span class="pill">Broader web-style search</span>
+        <span class="pill">Synthetic interviews with simulated actors</span>
+      </div>
+      <p class="note">
+        On screen you may see this as a <strong>timeline</strong>: tool calls, results,
+        model replies—like a activity log for transparency.
+      </p>
+    </section>
+
+    <section aria-labelledby="s4">
+      <h2 id="s4"><span class="num">4</span> Why it sometimes slows down or errors (rate limits)</h2>
+      <p>
+        The AI provider measures usage in <strong>tokens</strong>—think of them as
+        small chunks of text (both what you send and what comes back). Your organisation
+        has a <strong>maximum tokens per minute</strong> (like a bucket that refills over time).
+      </p>
+      <div class="meter-wrap">
+        <div class="meter-label">
+          <span>Illustration: “tokens per minute” almost full</span>
+          <span>busy</span>
+        </div>
+        <div class="meter" role="img" aria-label="Bar nearly full representing high token usage">
+          <div class="meter-fill"></div>
+        </div>
+        <p class="meter-caption">
+          When the bucket is full, the next request can be refused with a
+          <strong>rate limit</strong> message. The software responds by spacing requests,
+          pausing after heavy calls, and retrying politely—similar to waiting for traffic
+          to clear instead of honking non-stop.
+        </p>
+      </div>
+      <p class="note">
+        This is normal for cloud AI: it protects fair use and keeps the service stable.
+        Large reports naturally use more tokens than short chats.
+      </p>
+    </section>
+
+    <section aria-labelledby="s5">
+      <h2 id="s5"><span class="num">5</span> When something fails: what “Retry report” does</h2>
+      <p>
+        If generation stops with an error, you do not have to restart the whole project.
+        <strong>Retry report</strong> asks the server to start a <em>fresh</em> report run
+        for the same simulation. You get a new report ID and a clean timeline.
+      </p>
+      <div class="retry-flow" role="img" aria-label="Retry sequence">
+        <span class="step-chip">Error or “failed” status</span>
+        <span class="arrow">→</span>
+        <span class="step-chip">You press <strong>Retry report</strong></span>
+        <span class="arrow">→</span>
+        <span class="step-chip">New report starts</span>
+        <span class="arrow">→</span>
+        <span class="step-chip">Screen follows the new run</span>
+      </div>
+      <p class="note">
+        Retrying does not “patch” half of an old file—it begins a new generation pass,
+        which is simpler and safer when the previous run hit limits or a transient fault.
+      </p>
+    </section>
+
+    <section aria-labelledby="s6">
+      <h2 id="s6"><span class="num">6</span> One-minute summary</h2>
+      <ul style="margin:0;padding-left:1.2rem;color:var(--text);">
+        <li style="margin-bottom:0.5rem;">Your simulation provides the <strong>facts and scenario</strong>.</li>
+        <li style="margin-bottom:0.5rem;">The <strong>report agent</strong> plans chapters, uses tools, and asks the AI to write.</li>
+        <li style="margin-bottom:0.5rem;">The <strong>timeline</strong> shows that work in human-readable steps.</li>
+        <li style="margin-bottom:0.5rem;"><strong>Rate limits</strong> are shared quotas on the AI side—not a bug in your project.</li>
+        <li><strong>Retry report</strong> starts a new run after a failure without redoing earlier steps.</li>
+      </ul>
+    </section>
+
+    <footer>
+      MiroFish · Internal explainer · For stakeholders and demos
+    </footer>
+  </div>
+</body>
+</html>
