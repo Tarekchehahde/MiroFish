@@ -1,3 +1,8 @@
+# Snapshot of upstream `.github/workflows/docker-image.yml` (not active in .github/ on this fork
+# until you re-add with a token that has `workflow` scope, or run: git checkout upstream/main -- .github/workflows)
+#
+# See: https://github.com/666ghj/MiroFish
+
 name: Build and push Docker image
 
 on:
