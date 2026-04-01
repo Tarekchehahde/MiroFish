@@ -2223,7 +2223,12 @@ def interview_agent():
         if not SimulationRunner.check_env_alive(simulation_id):
             return jsonify({
                 "success": False,
-                "error": "模拟环境未运行或已关闭。请确保模拟已完成并进入等待命令模式。"
+                "error": (
+                    "Simulation runner is not running (or has exited). "
+                    "Live agent chat requires the simulation process to be active in command/wait mode. "
+                    "Use “Chat with Report Agent” to ask questions using only the report and graph, "
+                    "or re-run the simulation and keep the environment connected."
+                )
             }), 400
         
         # 优化prompt，添加前缀避免Agent调用工具
@@ -2358,7 +2363,12 @@ def interview_agents_batch():
         if not SimulationRunner.check_env_alive(simulation_id):
             return jsonify({
                 "success": False,
-                "error": "模拟环境未运行或已关闭。请确保模拟已完成并进入等待命令模式。"
+                "error": (
+                    "Simulation runner is not running (or has exited). "
+                    "Live agent chat requires the simulation process to be active in command/wait mode. "
+                    "Use “Chat with Report Agent” to ask questions using only the report and graph, "
+                    "or re-run the simulation and keep the environment connected."
+                )
             }), 400
 
         # 优化每个采访项的prompt，添加前缀避免Agent调用工具
@@ -2465,7 +2475,12 @@ def interview_all_agents():
         if not SimulationRunner.check_env_alive(simulation_id):
             return jsonify({
                 "success": False,
-                "error": "模拟环境未运行或已关闭。请确保模拟已完成并进入等待命令模式。"
+                "error": (
+                    "Simulation runner is not running (or has exited). "
+                    "Live agent chat requires the simulation process to be active in command/wait mode. "
+                    "Use “Chat with Report Agent” to ask questions using only the report and graph, "
+                    "or re-run the simulation and keep the environment connected."
+                )
             }), 400
 
         # 优化prompt，添加前缀避免Agent调用工具
