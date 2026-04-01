@@ -127,6 +127,22 @@
             </div>
           </div>
 
+          <div v-if="showRetryUi" class="report-error-banner">
+            <div class="report-error-banner__text">
+              <strong class="report-error-banner__title">Report failed</strong>
+              <p v-if="lastReportErrorMessage" class="report-error-banner__msg">{{ lastReportErrorMessage }}</p>
+              <p v-else class="report-error-banner__msg">Generation stopped. You can retry without returning to the previous step.</p>
+            </div>
+            <button
+              type="button"
+              class="retry-report-btn"
+              :disabled="isRetrying"
+              @click="retryReport"
+            >
+              {{ isRetrying ? 'Starting…' : 'Retry report' }}
+            </button>
+          </div>
+
           <button v-if="isComplete" class="next-step-btn" @click="goToInteraction">
             <span>Continue to interaction</span>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
@@ -336,6 +352,18 @@
                       <span>Report Generation Complete</span>
                     </div>
                   </template>
+
+                  <!-- Error -->
+                  <template v-if="log.action === 'error'">
+                    <div class="error-banner">
+                      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <line x1="12" y1="8" x2="12" y2="12"></line>
+                        <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                      </svg>
+                      <span>{{ log.details?.error || log.details?.message || 'Report generation error' }}</span>
+                    </div>
+                  </template>
                 </div>
 
                 <!-- Footer: Elapsed Time + Action Buttons -->
@@ -391,7 +419,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick, h, reactive } from 'vue'
 import { useRouter } from 'vue-router'
-import { getAgentLog, getConsoleLog } from '../api/report'
+import { getAgentLog, getConsoleLog, getReport, generateReport } from '../api/report'
 
 const router = useRouter()
 
@@ -427,6 +455,21 @@ const leftPanel = ref(null)
 const rightPanel = ref(null)
 const logContent = ref(null)
 const showRawResult = reactive({})
+
+/** True when agent log has action error or GET report says status failed */
+const hasReportRunError = ref(false)
+const lastReportErrorMessage = ref('')
+const isRetrying = ref(false)
+
+const POLL_AGENT_MS = 3000
+const POLL_CONSOLE_MS = 3500
+
+const showRetryUi = computed(
+  () =>
+    !!props.simulationId &&
+    hasReportRunError.value &&
+    !isComplete.value
+)
 
 // Toggle functions
 const toggleRawResult = (timestamp, event) => {
@@ -1635,12 +1678,14 @@ const QuickSearchDisplay = {
 // Computed
 const statusClass = computed(() => {
   if (isComplete.value) return 'completed'
+  if (hasReportRunError.value) return 'error'
   if (agentLogs.value.length > 0) return 'processing'
   return 'pending'
 })
 
 const statusText = computed(() => {
   if (isComplete.value) return 'Completed'
+  if (hasReportRunError.value) return 'Failed'
   if (agentLogs.value.length > 0) return 'Generating...'
   return 'Waiting'
 })
@@ -1899,15 +1944,18 @@ const renderMarkdown = (content) => {
 const getTimelineItemClass = (log, idx, total) => {
   const isLatest = idx === total - 1 && !isComplete.value
   const isMilestone = log.action === 'section_complete' || log.action === 'report_complete'
+  const isErr = log.action === 'error'
   return {
-    'node--active': isLatest,
+    'node--active': isLatest && !isErr,
     'node--done': !isLatest && isMilestone,
-    'node--muted': !isLatest && !isMilestone,
-    'node--tool': log.action === 'tool_call' || log.action === 'tool_result'
+    'node--muted': !isLatest && !isMilestone && !isErr,
+    'node--tool': log.action === 'tool_call' || log.action === 'tool_result',
+    'node--error': isErr
   }
 }
 
 const getConnectorClass = (log, idx, total) => {
+  if (log.action === 'error') return 'dot-error'
   const isLatest = idx === total - 1 && !isComplete.value
   if (isLatest) return 'dot-active'
   if (log.action === 'section_complete' || log.action === 'report_complete') return 'dot-done'
@@ -1925,7 +1973,8 @@ const getActionLabel = (action) => {
     'tool_call': 'Tool Call',
     'tool_result': 'Tool Result',
     'llm_response': 'LLM Response',
-    'report_complete': 'Complete'
+    'report_complete': 'Complete',
+    'error': 'Error'
   }
   return labels[action] || action
 }
@@ -1973,6 +2022,15 @@ const fetchAgentLog = async () => {
             isComplete.value = true
             currentSectionIndex.value = null
             emit('update-status', 'completed')
+            stopPolling()
+          }
+
+          if (log.action === 'error') {
+            hasReportRunError.value = true
+            if (log.details?.error) {
+              lastReportErrorMessage.value = log.details.error
+            }
+            emit('update-status', 'error')
             stopPolling()
           }
           
@@ -2055,14 +2113,52 @@ const fetchConsoleLog = async () => {
   }
 }
 
+const syncReportMeta = async () => {
+  if (!props.reportId) return
+  try {
+    const res = await getReport(props.reportId)
+    if (res.success && res.data?.status === 'failed') {
+      hasReportRunError.value = true
+      lastReportErrorMessage.value = res.data.error || 'Report generation failed.'
+      emit('update-status', 'error')
+      stopPolling()
+    }
+  } catch (err) {
+    console.warn('syncReportMeta:', err)
+  }
+}
+
+const retryReport = async () => {
+  if (!props.simulationId || isRetrying.value) return
+  isRetrying.value = true
+  emit('update-status', 'processing')
+  try {
+    const res = await generateReport({
+      simulation_id: props.simulationId,
+      force_regenerate: true
+    })
+    if (res.success && res.data?.report_id) {
+      hasReportRunError.value = false
+      lastReportErrorMessage.value = ''
+      await router.replace({ name: 'Report', params: { reportId: res.data.report_id } })
+    }
+  } catch (err) {
+    lastReportErrorMessage.value = err.message || 'Could not start a new report run.'
+    hasReportRunError.value = true
+    emit('update-status', 'error')
+  } finally {
+    isRetrying.value = false
+  }
+}
+
 const startPolling = () => {
   if (agentLogTimer || consoleLogTimer) return
   
   fetchAgentLog()
   fetchConsoleLog()
   
-  agentLogTimer = setInterval(fetchAgentLog, 2000)
-  consoleLogTimer = setInterval(fetchConsoleLog, 1500)
+  agentLogTimer = setInterval(fetchAgentLog, POLL_AGENT_MS)
+  consoleLogTimer = setInterval(fetchConsoleLog, POLL_CONSOLE_MS)
 }
 
 const stopPolling = () => {
@@ -2102,8 +2198,12 @@ watch(() => props.reportId, (newId) => {
     collapsedSections.value = new Set()
     isComplete.value = false
     startTime.value = null
+    hasReportRunError.value = false
+    lastReportErrorMessage.value = ''
+    isRetrying.value = false
     
     startPolling()
+    syncReportMeta()
   }
 }, { immediate: true })
 </script>
@@ -2683,6 +2783,12 @@ watch(() => props.reportId, (newId) => {
   color: #6B7280;
 }
 
+.metric-pill.pill--error {
+  background: #FEF2F2;
+  border-color: #FECACA;
+  color: #991B1B;
+}
+
 .workflow-steps {
   display: flex;
   flex-direction: column;
@@ -2840,6 +2946,16 @@ watch(() => props.reportId, (newId) => {
   border-color: var(--wf-done-border);
 }
 
+.timeline-item.node--error {
+  background: #FEF2F2;
+  border-color: #FECACA;
+}
+
+.timeline-item.node--error:hover {
+  background: #FEE2E2;
+  border-color: #FECACA;
+}
+
 .timeline-connector {
   display: flex;
   flex-direction: column;
@@ -2876,6 +2992,11 @@ watch(() => props.reportId, (newId) => {
 
 .dot-muted {
   background: var(--wf-muted-dot);
+}
+
+.dot-error {
+  background: #DC2626;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.15);
 }
 
 .timeline-content {
@@ -3301,6 +3422,81 @@ watch(() => props.reportId, (newId) => {
   color: #065F46;
   font-weight: 600;
   font-size: 14px;
+}
+
+.error-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  border-radius: 8px;
+  color: #991B1B;
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.error-banner svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.report-error-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 12px 20px 0 20px;
+  padding: 14px 16px;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  border-radius: 8px;
+}
+
+.report-error-banner__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.report-error-banner__title {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: #991B1B;
+  margin-bottom: 6px;
+  letter-spacing: 0.02em;
+}
+
+.report-error-banner__msg {
+  margin: 0;
+  font-size: 12px;
+  color: #7F1D1D;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.retry-report-btn {
+  flex-shrink: 0;
+  padding: 10px 18px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #FFFFFF;
+  background: #991B1B;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.retry-report-btn:hover:not(:disabled) {
+  background: #7F1D1D;
+}
+
+.retry-report-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .next-step-btn {

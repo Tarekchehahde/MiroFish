@@ -31,6 +31,11 @@ class Config:
     LLM_API_KEY = os.environ.get('LLM_API_KEY')
     LLM_BASE_URL = os.environ.get('LLM_BASE_URL', 'https://api.openai.com/v1')
     LLM_MODEL_NAME = os.environ.get('LLM_MODEL_NAME', 'gpt-4o-mini')
+    # Space out LLM calls and retry on 429 to reduce rate-limit failures (tune via .env)
+    LLM_MIN_REQUEST_INTERVAL_SEC = float(os.environ.get('LLM_MIN_REQUEST_INTERVAL_SEC', '2.0'))
+    LLM_MAX_RETRIES = int(os.environ.get('LLM_MAX_RETRIES', '8'))
+    LLM_RETRY_BASE_DELAY_SEC = float(os.environ.get('LLM_RETRY_BASE_DELAY_SEC', '4.0'))
+    LLM_RETRY_MAX_DELAY_SEC = float(os.environ.get('LLM_RETRY_MAX_DELAY_SEC', '120.0'))
     
     # 图谱后端: zep | local（local = 仅 LLM + 本地 JSON，无需 Zep）
     GRAPH_BACKEND = os.environ.get('GRAPH_BACKEND', 'local').lower().strip()
@@ -75,8 +80,10 @@ class Config:
         """验证必要配置"""
         errors = []
         if not cls.LLM_API_KEY:
-            errors.append("LLM_API_KEY 未配置")
+            errors.append("LLM_API_KEY is not set")
         if not cls.is_local_graph() and not cls.ZEP_API_KEY:
-            errors.append("ZEP_API_KEY 未配置（或将 GRAPH_BACKEND=local 使用本地图谱）")
+            errors.append(
+                "ZEP_API_KEY is not set (or set GRAPH_BACKEND=local for offline graph)"
+            )
         return errors
 
