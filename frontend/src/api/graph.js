@@ -1,19 +1,30 @@
 import service, { requestWithRetry } from './index'
 
+function defaultTransformRequest() {
+  const t = service.defaults.transformRequest
+  return Array.isArray(t) ? [...t] : t ? [t] : []
+}
+
 /**
- * 生成本体（上传文档和模拟需求）
- * @param {Object} data - 包含files, simulation_requirement, project_name等
- * @returns {Promise}
+ * Generate ontology (upload documents + simulation brief).
+ * The shared axios instance sets Content-Type: application/json by default; that makes
+ * axios stringify FormData. Strip JSON content-type first, then run default transforms.
  */
 export function generateOntology(formData) {
-  return requestWithRetry(() => 
+  return requestWithRetry(() =>
     service({
       url: '/api/graph/ontology/generate',
       method: 'post',
       data: formData,
-      headers: {
-        'Content-Type': 'multipart/form-data'
-      }
+      transformRequest: [
+        (data, headers) => {
+          if (typeof FormData !== 'undefined' && data instanceof FormData) {
+            headers.delete('Content-Type')
+          }
+          return data
+        },
+        ...defaultTransformRequest(),
+      ],
     })
   )
 }
